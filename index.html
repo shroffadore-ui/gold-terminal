@@ -3,103 +3,127 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Gold Intelligence Terminal</title>
+<title>XAUUSD PRO TERMINAL</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <style>
-body { background:#010810; color:#fff; font-family: Arial; }
-.header { padding:10px; border-bottom:1px solid #102848; display:flex; justify-content:space-between; }
-.card { background:#0b1726; padding:10px; margin:10px; border:1px solid #102848; }
-.grid { display:grid; grid-template-columns:repeat(3,1fr); }
-.green{color:#00e676} .red{color:#ff3040}
+body{background:#010810;color:#fff;font-family:Arial;margin:0}
+.header{display:flex;justify-content:space-between;padding:10px;border-bottom:1px solid #102848}
+.panel{background:#0b1726;margin:10px;padding:10px;border:1px solid #102848}
+.grid{display:grid;grid-template-columns:repeat(3,1fr)}
+.green{color:#00e676}.red{color:#ff3040}.gold{color:#ffc107}
+.bar{height:6px;background:#102848;margin-top:5px}
+.fill{height:6px;background:#00e676}
 </style>
 </head>
 <body>
 
 <div class="header">
-<div>GOLD TERMINAL</div>
+<div class="gold">XAUUSD PRO TERMINAL</div>
 <div id="clock"></div>
 </div>
 
 <div class="grid">
-<div class="card"><h3>Gold Price</h3><div id="price">Loading...</div></div>
-<div class="card"><h3>DXY</h3><div id="dxy">Loading...</div></div>
-<div class="card"><h3>US10Y</h3><div id="tnx">Loading...</div></div>
+<div class="panel"><h3>Gold</h3><div id="gold">...</div></div>
+<div class="panel"><h3>DXY</h3><div id="dxy">...</div></div>
+<div class="panel"><h3>US10Y</h3><div id="tnx">...</div></div>
 </div>
 
-<div class="card">
+<div class="panel">
+<h3>Signal</h3>
+<div id="signal">Calculating...</div>
+<div class="bar"><div id="confidence" class="fill"></div></div>
+</div>
+
+<div class="panel">
 <canvas id="chart"></canvas>
 </div>
 
+<div class="panel">
+<h3>Liquidity Heatmap</h3>
+<div id="heatmap"></div>
+</div>
+
 <script>
-const symbols = {
-  gold: "GC=F",
-  dxy: "DX-Y.NYB",
-  tnx: "^TNX"
-};
-
-// CORS fallback chain
-async function fetchWithFallback(url){
-  const proxies = [
-    "",
-    "https://corsproxy.io/?",
-    "https://api.allorigins.win/raw?url=",
-    "https://api.codetabs.com/v1/proxy?quest="
-  ];
-
-  for(let proxy of proxies){
-    try{
-      const res = await fetch(proxy + url);
-      if(res.ok){
-        return await res.json();
-      }
-    }catch(e){}
-  }
-  return null;
-}
+const symbols={gold:"GC=F",dxy:"DX-Y.NYB",tnx:"^TNX"};
 
 async function fetchData(symbol){
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1m&range=1d`;
-  const data = await fetchWithFallback(url);
-  if(!data || !data.chart || !data.chart.result) return null;
+  const url=`https://api.allorigins.win/raw?url=https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=5m&range=1d`;
+  try{
+    const res=await fetch(url);
+    const data=await res.json();
+    const r=data.chart.result[0];
+    return {
+      price:r.meta.regularMarketPrice,
+      close:r.indicators.quote[0].close,
+      high:r.indicators.quote[0].high,
+      low:r.indicators.quote[0].low,
+      volume:r.indicators.quote[0].volume
+    };
+  }catch(e){return null}
+}
 
-  const result = data.chart.result[0];
-  return {
-    price: result.meta.regularMarketPrice,
-    close: result.indicators.quote[0].close
-  };
+function calcSignal(prices){
+  let change=prices[prices.length-1]-prices[0];
+  let score=change/prices[0];
+  if(score>0.002) return {text:"BUY",val:80};
+  if(score<-0.002) return {text:"SELL",val:80};
+  return {text:"NEUTRAL",val:50};
+}
+
+function buildHeatmap(data){
+  let buckets=20;
+  let min=Math.min(...data.low);
+  let max=Math.max(...data.high);
+  let step=(max-min)/buckets;
+  let volArr=new Array(buckets).fill(0);
+
+  for(let i=0;i<data.close.length;i++){
+    let idx=Math.floor((data.close[i]-min)/step);
+    if(idx>=0 && idx<buckets) volArr[idx]+=data.volume[i];
+  }
+
+  let html="";
+  volArr.forEach((v,i)=>{
+    let strength=(v/Math.max(...volArr))*100;
+    html+=`<div style="display:flex;justify-content:space-between">
+      <span>${(min+i*step).toFixed(1)}</span>
+      <div style="width:60%;background:#102848">
+        <div style="width:${strength}%;background:#ffc107;height:6px"></div>
+      </div>
+    </div>`;
+  });
+
+  document.getElementById("heatmap").innerHTML=html;
 }
 
 let chart;
 
 async function load(){
-  const gold = await fetchData(symbols.gold);
-  const dxy = await fetchData(symbols.dxy);
-  const tnx = await fetchData(symbols.tnx);
+  let g=await fetchData(symbols.gold);
+  let d=await fetchData(symbols.dxy);
+  let t=await fetchData(symbols.tnx);
 
-  document.getElementById("price").innerHTML = gold ? gold.price : "⚠ STALE";
-  document.getElementById("dxy").innerHTML = dxy ? dxy.price : "⚠ STALE";
-  document.getElementById("tnx").innerHTML = tnx ? tnx.price : "⚠ STALE";
+  document.getElementById("gold").innerText=g?g.price:"STALE";
+  document.getElementById("dxy").innerText=d?d.price:"STALE";
+  document.getElementById("tnx").innerText=t?t.price:"STALE";
 
-  if(gold && gold.close){
-    const ctx = document.getElementById("chart");
+  if(g){
+    let sig=calcSignal(g.close);
+    document.getElementById("signal").innerText=sig.text;
+    document.getElementById("confidence").style.width=sig.val+"%";
+
+    buildHeatmap(g);
 
     if(chart) chart.destroy();
-
-    chart = new Chart(ctx, {
-      type: 'line',
-      data: {
-        labels: gold.close.map((_,i)=>i),
-        datasets: [{
-          label: 'Gold Price',
-          data: gold.close
-        }]
-      }
+    chart=new Chart(document.getElementById("chart"),{
+      type:'line',
+      data:{labels:g.close.map((_,i)=>i),datasets:[{data:g.close}]}
     });
   }
 }
 
 setInterval(()=>{
-  document.getElementById("clock").innerText = new Date().toUTCString();
+  document.getElementById("clock").innerText=new Date().toUTCString();
 },1000);
 
 load();
