@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gold Intelligence Terminal</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body { background:#010810; color:#fff; font-family: Arial; }
+.header { padding:10px; border-bottom:1px solid #102848; display:flex; justify-content:space-between; }
+.card { background:#0b1726; padding:10px; margin:10px; border:1px solid #102848; }
+.grid { display:grid; grid-template-columns:repeat(3,1fr); }
+.green{color:#00e676} .red{color:#ff3040}
+</style>
+</head>
+<body>
+
+<div class="header">
+<div>GOLD TERMINAL</div>
+<div id="clock"></div>
+</div>
+
+<div class="grid">
+<div class="card"><h3>Gold Price</h3><div id="price">Loading...</div></div>
+<div class="card"><h3>DXY</h3><div id="dxy">Loading...</div></div>
+<div class="card"><h3>US10Y</h3><div id="tnx">Loading...</div></div>
+</div>
+
+<div class="card">
+<canvas id="chart"></canvas>
+</div>
+
+<script>
+const symbols = {
+  gold: "GC=F",
+  dxy: "DX-Y.NYB",
+  tnx: "^TNX"
+};
+
+// CORS fallback chain
+async function fetchWithFallback(url){
+  const proxies = [
+    "",
+    "https://corsproxy.io/?",
+    "https://api.allorigins.win/raw?url=",
+    "https://api.codetabs.com/v1/proxy?quest="
+  ];
+
+  for(let proxy of proxies){
+    try{
+      const res = await fetch(proxy + url);
+      if(res.ok){
+        return await res.json();
+      }
+    }catch(e){}
+  }
+  return null;
+}
+
+async function fetchData(symbol){
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1m&range=1d`;
+  const data = await fetchWithFallback(url);
+  if(!data || !data.chart || !data.chart.result) return null;
+
+  const result = data.chart.result[0];
+  return {
+    price: result.meta.regularMarketPrice,
+    close: result.indicators.quote[0].close
+  };
+}
+
+let chart;
+
+async function load(){
+  const gold = await fetchData(symbols.gold);
+  const dxy = await fetchData(symbols.dxy);
+  const tnx = await fetchData(symbols.tnx);
+
+  document.getElementById("price").innerHTML = gold ? gold.price : "⚠ STALE";
+  document.getElementById("dxy").innerHTML = dxy ? dxy.price : "⚠ STALE";
+  document.getElementById("tnx").innerHTML = tnx ? tnx.price : "⚠ STALE";
+
+  if(gold && gold.close){
+    const ctx = document.getElementById("chart");
+
+    if(chart) chart.destroy();
+
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: gold.close.map((_,i)=>i),
+        datasets: [{
+          label: 'Gold Price',
+          data: gold.close
+        }]
+      }
+    });
+  }
+}
+
+setInterval(()=>{
+  document.getElementById("clock").innerText = new Date().toUTCString();
+},1000);
+
+load();
+setInterval(load,60000);
+</script>
+
+</body>
+</html>
